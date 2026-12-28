@@ -523,11 +523,10 @@
       discountPercent: Number(row.discount_percent) || 0,
       unit: row.unit || 'حبة',
       available: hidden === undefined ? (available ?? true) : !Boolean(hidden),
-      image: row.image_url || '',
-      imagePath: row.image_path || '',
-      images: Array.isArray(row.gallery_urls)
-        ? row.gallery_urls
-        : Array.isArray(row.image_urls) ? row.image_urls : [],
+      image: row.image_url || row.image || '',
+      images: Array.isArray(row.image_urls)
+        ? row.image_urls
+        : Array.isArray(row.gallery_urls) ? row.gallery_urls : [],
       description: row.description || '',
       prepPolicy: row.preparation_policy || '',
       sortOrder: Number.isInteger(row.sort_order) ? row.sort_order : 0
@@ -545,6 +544,7 @@
       stockDeducted: Boolean(row.stock_deducted),
       createdAt: row.created_at ?? '',
       pickupTime: row.pickup_time ?? '',
+      sourceOrderId: row.source_order_id ?? row.order_id ?? row.public_order_id ?? null,
       items: itemRows.map(item => ({
         name: item.name || '',
         price: Number(item.price) || 0,
@@ -552,6 +552,78 @@
         image: item.image_url || ''
       }))
     };
+  }
+
+  async function resolvePublicOrderId(order) {
+    const candidates = [order.sourceOrderId, order.id]
+      .filter((value, index, values) =>
+        value !== null && value !== undefined && String(value).trim()
+        && values.indexOf(value) === index
+      )
+      .map(value => String(value));
+
+    for (const candidate of candidates) {
+      try {
+        const { data, error } = await supabase.from('orders')
+          .select('id')
+          .eq('id', candidate)
+          .maybeSingle();
+        if (error) {
+          console.error('تعذر التحقق من السجل المطابق في public.orders.', {
+            candidate,
+            error
+          });
+          continue;
+        }
+        if (data?.id) return String(data.id);
+      } catch (error) {
+        console.error('تعذر التحقق من السجل المطابق في public.orders.', {
+          candidate,
+          error
+        });
+      }
+    }
+    return null;
+  }
+
+  async function syncPublicOrderStatus(publicOrderId, status) {
+    try {
+      const { error } = await supabase.from('orders')
+        .update({ status })
+        .eq('id', publicOrderId);
+      if (error) {
+        console.error('تعذر مزامنة حالة public.orders.', {
+          publicOrderId,
+          status,
+          error
+        });
+      }
+    } catch (error) {
+      console.error('تعذر مزامنة حالة public.orders.', {
+        publicOrderId,
+        status,
+        error
+      });
+    }
+  }
+
+  async function syncPublicOrderDeletion(publicOrderId) {
+    try {
+      const { error } = await supabase.from('orders')
+        .delete()
+        .eq('id', publicOrderId);
+      if (error) {
+        console.error('تعذر حذف السجل المطابق من public.orders.', {
+          publicOrderId,
+          error
+        });
+      }
+    } catch (error) {
+      console.error('تعذر حذف السجل المطابق من public.orders.', {
+        publicOrderId,
+        error
+      });
+    }
   }
 
   function supabaseErrorMessage(error, table) {
@@ -1038,6 +1110,17 @@
           ${order.notes ? `<p><strong>ملاحظات:</strong> ${esc(order.notes)}</p>` : ''}
         </section>
         <section class="detail-card">
+          <h3>المنتجات</h3>
+          ${order.items.map(item => `
+            <div class="detail-item">
+              ${item.image ? `<img src="${esc(item.image)}" alt="" />` : '<div></div>'}
+              <div><strong>${esc(item.name)}</strong><small>${item.price.toFixed(2)} ر.س × ${item.qty}</small></div>
+              <strong>${(item.price * item.qty).toFixed(2)} ر.س</strong>
+            </div>
+          `).join('')}
+          <div class="flex justify-between mt-3"><strong>الإجمالي</strong><strong>${orderTotal(order).toFixed(2)} ر.س</strong></div>
+        </section>
+        <section class="detail-card">
           <h3>حالة الطلب</h3>
           <span class="status-badge ${STATUS_META[order.status]?.cls || ''}">${STATUS_META[order.status]?.label || order.status}</span>
           <div class="status-actions">
@@ -1047,17 +1130,6 @@
           </div>
         </section>
       </div>
-      <section class="detail-card">
-        <h3>المنتجات</h3>
-        ${order.items.map(item => `
-          <div class="detail-item">
-            ${item.image ? `<img src="${esc(item.image)}" alt="" />` : '<div></div>'}
-            <div><strong>${esc(item.name)}</strong><small>${item.price.toFixed(2)} ر.س × ${item.qty}</small></div>
-            <strong>${(item.price * item.qty).toFixed(2)} ر.س</strong>
-          </div>
-        `).join('')}
-        <div class="flex justify-between mt-3"><strong>الإجمالي</strong><strong>${orderTotal(order).toFixed(2)} ر.س</strong></div>
-      </section>
     `;
     content.querySelectorAll('[data-set-status]').forEach(button =>
       button.addEventListener('click', () => updateOrderStatus(order.id, button.dataset.setStatus))
@@ -1498,11 +1570,9 @@
       const mainFile = document.getElementById('prodMainImageFile').files?.[0];
       const existingProduct = id ? products.find(product => product.id === id) : null;
       let mainImage = existingProduct?.image || '';
-      let mainImagePath = existingProduct?.imagePath || null;
       if (mainFile) {
         const uploaded = await uploadImage(mainFile, 'products/main');
         mainImage = uploaded.url;
-        mainImagePath = uploaded.path;
       }
       const galleryFiles = Array.from(document.getElementById('prodGalleryFiles').files || []);
       const galleryUrls = existingGallery.slice();
@@ -1541,7 +1611,7 @@
         discount_percent: safeDiscount,
         unit: 'حبة',
         image_url: mainImage || null,
-        gallery_urls: galleryUrls,
+        image_urls: galleryUrls,
         is_available: document.getElementById('prodAvailable').value === 'true',
         stock: safeStock
       };
@@ -1629,17 +1699,39 @@
       if (!STATUS_META[status]) return;
       const order = orders.find(item => item.id === id);
       if (!order) return;
+      const publicOrderId = await resolvePublicOrderId(order);
       if (status === 'cancelled' && order.stockDeducted) {
-        const { error: restoreError } = await supabase.rpc('restore_stock_for_order', {
-          order_id: id
-        });
+        const restoreOrderId = publicOrderId || id;
+        if (!publicOrderId) {
+          console.error('لم يُعثر على سجل public.orders مطابق؛ سيتم تمرير prep_orders.id إلى restore_stock_for_order.', {
+            prepOrderId: id
+          });
+        }
+        let restoreResult;
+        try {
+          restoreResult = await supabase.rpc('restore_stock_for_order', {
+            order_id: restoreOrderId
+          });
+        } catch (error) {
+          console.error('فشل استدعاء restore_stock_for_order.', {
+            order_id: restoreOrderId,
+            error
+          });
+          throw error;
+        }
+        const restoreError = restoreResult?.error;
         if (restoreError) {
+          console.error('فشل restore_stock_for_order.', {
+            order_id: restoreOrderId,
+            error: restoreError
+          });
           throw new Error(supabaseErrorMessage(restoreError, 'restore_stock_for_order'));
         }
         order.stockDeducted = false;
       }
       const { error } = await supabase.from('prep_orders').update({ status }).eq('id', id);
       if (error) throw new Error(supabaseErrorMessage(error, 'prep_orders'));
+      if (publicOrderId) await syncPublicOrderStatus(publicOrderId, status);
       order.status = status;
       renderOrderDetail(id);
       renderOrders();
@@ -1685,8 +1777,11 @@
     try {
       requireUnlock();
       await ensureSupabaseSession();
+      const order = orders.find(item => item.id === id);
+      const publicOrderId = order ? await resolvePublicOrderId(order) : null;
       const { error } = await supabase.from('prep_orders').delete().eq('id', id);
       if (error) throw new Error(supabaseErrorMessage(error, 'prep_orders'));
+      if (publicOrderId) await syncPublicOrderDeletion(publicOrderId);
       orders = orders.filter(item => item.id !== id);
       renderOrders();
       renderKpis();
