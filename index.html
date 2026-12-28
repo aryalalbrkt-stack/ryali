@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ريال البركة - فرع الدمام</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <section id="adminAuthScreen" class="auth-screen">
+    <form id="adminAuthForm" class="auth-card">
+      <div class="auth-logo"><i class="fa-solid fa-shield-halved"></i></div>
+      <h1 data-i18n="adminLogin">دخول لوحة الإدارة</h1>
+      <p data-i18n="enterCode">أدخل رمز الدخول للوصول إلى لوحة تحكم ريالي البركة.</p>
+      <label>
+        <span data-i18n="accessCode">رمز الدخول</span>
+        <input id="adminAuthCode" type="password" autocomplete="off" required />
+      </label>
+      <button type="submit" data-i18n="login">دخول</button>
+      <div id="adminAuthError" class="auth-error" role="alert"></div>
+    </form>
+  </section>
+
+  <section id="adminApp" class="app-shell hidden">
+    <header class="app-header">
+      <div class="header-title">
+        <span id="headerStoreLogo" class="header-icon"><i class="fa-solid fa-store"></i></span>
+        <div>
+          <h1>ريال البركة - فرع الدمام</h1>
+          <p data-i18n="appSubtitle">إدارة الأقسام والمنتجات وطلبات التجهيز</p>
+        </div>
+      </div>
+
+      <form id="headerQuickSearchForm" class="header-search" role="search">
+        <i class="fa-solid fa-magnifying-glass"></i>
+        <input id="headerQuickSearchInput" type="search" placeholder="بحث سريع في المنتجات..." aria-label="بحث سريع" />
+      </form>
+
+      <div class="notification-wrap">
+        <button id="notificationBtn" class="icon-button" type="button" aria-label="الإشعارات">
+          <i class="fa-solid fa-bell"></i>
+          <span id="notificationCount" class="notification-count hidden">0</span>
+        </button>
+        <div id="notificationDropdown" class="notification-dropdown hidden">
+          <div class="notification-head">
+            <strong data-i18n="notifications">الإشعارات</strong>
+            <div>
+              <span id="notificationSummary">0 إشعار غير مقروء</span>
+              <button id="markNotificationsReadBtn" type="button" class="notification-mark-read">تعليم الكل كمقروء</button>
+            </div>
+          </div>
+          <div id="notificationList"></div>
+        </div>
+      </div>
+    </header>
+
+    <nav class="desktop-tabs" aria-label="تبويبات لوحة الإدارة">
+      <button type="button" data-route="home" class="desktop-tab active"><i class="fa-solid fa-house"></i> الرئيسية</button>
+      <button type="button" data-route="inventory" class="desktop-tab"><i class="fa-solid fa-boxes-stacked"></i> المخزون</button>
+      <button type="button" data-route="orders" class="desktop-tab"><i class="fa-solid fa-clipboard-list"></i> الطلبات</button>
+      <button type="button" data-route="design" class="desktop-tab"><i class="fa-solid fa-palette"></i> التصميم</button>
+    </nav>
+
+    <main class="app-main">
+      <section id="screen-home" class="screen">
+        <div class="screen-heading">
+          <div>
+            <span class="eyebrow" data-i18n="home">الرئيسية</span>
+            <h2 data-i18n="chooseSection">اختر القسم المطلوب</h2>
+          </div>
+        </div>
+
+        <div id="homeKpis" class="kpi-grid home-kpi-grid">
+          <article class="kpi-card">
+            <span class="kpi-icon blue"><i class="fa-solid fa-boxes-stacked"></i></span>
+            <div><strong>المخزون</strong><small>إدارة المنتجات والأقسام</small></div>
+            <span class="kpi-status"><i class="fa-solid fa-circle"></i> جاهز</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-icon amber"><i class="fa-solid fa-clipboard-list"></i></span>
+            <div><strong>الطلبات</strong><small>متابعة حالة التجهيز</small></div>
+            <span class="kpi-status"><i class="fa-solid fa-circle"></i> مباشر</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-icon green"><i class="fa-solid fa-check"></i></span>
+            <div><strong>الفرع</strong><small>ريال البركة - الدمام</small></div>
+            <span class="kpi-status"><i class="fa-solid fa-circle"></i> متصل</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-icon gray"><i class="fa-solid fa-palette"></i></span>
+            <div><strong>التصميم</strong><small>هوية واجهة المتجر</small></div>
+            <span class="kpi-status"><i class="fa-solid fa-circle"></i> محفوظ</span>
+          </article>
+        </div>
+
+        <div class="home-grid">
+          <button type="button" class="home-card" data-nav="orders">
+            <span class="home-card-icon amber"><i class="fa-solid fa-clipboard-list"></i></span>
+            <span class="home-card-copy">
+              <strong data-i18n="prepOrders">تجهيز الطلبات</strong>
+              <small data-i18n="prepOrdersDesc">عرض الطلبات وتحديث حالة التجهيز والاستلام.</small>
+            </span>
+            <i class="fa-solid fa-arrow-left home-card-arrow"></i>
+          </button>
+          <button type="button" class="home-card" data-nav="inventory">
+            <span class="home-card-icon green"><i class="fa-solid fa-boxes-stacked"></i></span>
+            <span class="home-card-copy">
+              <strong data-i18n="inventory">إدارة المخزون</strong>
+              <small data-i18n="inventoryDesc">إضافة الأقسام والمنتجات وتعديل الأسعار والتوفر.</small>
+            </span>
+            <i class="fa-solid fa-arrow-left home-card-arrow"></i>
+          </button>
+          <button type="button" class="home-card" data-nav="design">
+            <span class="home-card-icon blue"><i class="fa-solid fa-palette"></i></span>
+            <span class="home-card-copy">
+              <strong data-i18n="storeDesign">تصميم واجهات المتجر</strong>
+              <small data-i18n="storeDesignDesc">تخصيص الهوية الأساسية ومعاينة واجهة المتجر.</small>
+            </span>
+            <i class="fa-solid fa-arrow-left home-card-arrow"></i>
+          </button>
+        </div>
+
+        <section class="panel home-promo-panel hidden">
+          <div class="panel-head">
+            <h3><i class="fa-solid fa-images"></i> البنرات الترويجية</h3>
+            <span class="section-caption">معاينة المحتوى الترويجي</span>
+          </div>
+          <div id="homeBannerStrip" class="home-banner-strip">
+            <div class="banner-placeholder-wide"><i class="fa-solid fa-image"></i><span>لا توجد بنرات محفوظة</span></div>
+          </div>
+        </section>
+
+        <section class="panel home-video-panel hidden">
+          <div class="panel-head">
+            <h3><i class="fa-solid fa-video"></i> الفيديو الترويجي</h3>
+            <span class="section-caption">معاينة حية</span>
+          </div>
+          <video id="homeVideoPreview" controls muted playsinline class="home-video hidden"></video>
+          <div id="homeVideoEmpty" class="home-video-empty"><i class="fa-solid fa-circle-play"></i><span>لا يوجد فيديو محفوظ</span></div>
+        </section>
+      </section>
+
+      <section id="screen-inventory" class="screen hidden">
+        <div class="screen-heading">
+          <div>
+            <span class="eyebrow" data-i18n="inventory">إدارة المخزون</span>
+            <h2 data-i18n="inventoryTitle">الأقسام والمنتجات</h2>
+          </div>
+          <button type="button" id="openAddProductBtn" class="primary-button">
+            <i class="fa-solid fa-plus"></i><span data-i18n="addProduct">إدراج منتج</span>
+          </button>
+        </div>
+
+        <div id="inventoryKpis" class="kpi-grid"></div>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h3><i class="fa-solid fa-layer-group"></i> <span data-i18n="categories">الأقسام</span></h3>
+            <button type="button" id="openAddCategoryBtn" class="secondary-button">
+              <i class="fa-solid fa-plus"></i><span data-i18n="addCategory">إضافة قسم</span>
+            </button>
+          </div>
+          <div id="categoriesList" class="category-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="toolbar">
+            <label class="search-box">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input id="productSearchInput" type="search" data-i18n-placeholder="searchProduct" placeholder="بحث باسم المنتج أو SKU..." />
+            </label>
+            <select id="filterCategorySelect">
+              <option value="all" data-i18n="allCategories">كل الأقسام</option>
+            </select>
+            <select id="filterAvailabilitySelect">
+              <option value="all" data-i18n="allStates">كل الحالات</option>
+              <option value="available" data-i18n="available">متوفر</option>
+              <option value="hidden" data-i18n="hidden">مخفي</option>
+              <option value="low" data-i18n="lowStock">مخزون منخفض</option>
+            </select>
+          </div>
+          <div id="productsGrid" class="products-grid"></div>
+          <div id="productsEmptyState" class="empty-state hidden">
+            <i class="fa-solid fa-box-open"></i>
+            <strong data-i18n="noProducts">لا توجد منتجات حالياً</strong>
+          </div>
+        </section>
+      </section>
+
+      <section id="screen-orders" class="screen hidden">
+        <div class="screen-heading">
+          <div>
+            <span class="eyebrow" data-i18n="prepOrders">تجهيز الطلبات</span>
+            <h2 data-i18n="ordersTitle">قائمة الطلبات</h2>
+          </div>
+        </div>
+        <section class="panel">
+          <div class="toolbar">
+            <div id="orderStatusFilters" class="filter-chips"></div>
+            <label class="search-box">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input id="orderSearchInput" type="search" data-i18n-placeholder="searchOrder" placeholder="بحث برقم الطلب أو العميل..." />
+            </label>
+          </div>
+          <div id="ordersList" class="orders-list"></div>
+          <div id="ordersEmptyState" class="empty-state hidden">
+            <i class="fa-solid fa-clipboard-check"></i>
+            <strong data-i18n="noOrders">لا توجد طلبات حالياً</strong>
+          </div>
+        </section>
+      </section>
+
+      <section id="screen-order-detail" class="screen hidden">
+        <div class="screen-heading">
+          <button type="button" id="orderDetailBackBtn" class="secondary-button">
+            <i class="fa-solid fa-arrow-right"></i><span data-i18n="back">رجوع</span>
+          </button>
+          <div>
+            <span class="eyebrow" data-i18n="orderDetails">تفاصيل الطلب</span>
+            <h2 id="orderDetailTitle">طلب</h2>
+          </div>
+        </div>
+        <div id="orderDetailContent"></div>
+      </section>
+
+      <section id="screen-design" class="screen hidden">
+        <div class="screen-heading">
+          <div>
+            <span class="eyebrow" data-i18n="storeDesign">تصميم واجهات المتجر</span>
+            <h2 data-i18n="designTitle">هوية واجهة المتجر</h2>
+          </div>
+        </div>
+        <div class="design-layout">
+          <section class="panel">
+            <div class="form-grid">
+              <label class="full"><span data-i18n="storeName">اسم المتجر</span><input id="designStoreName" /></label>
+              <label class="full"><span data-i18n="storeDescription">الوصف</span><textarea id="designStoreDesc" rows="3"></textarea></label>
+              <label class="full"><span data-i18n="storeLogo">شعار المتجر</span><input id="designLogoFile" type="file" accept="image/*" /></label>
+              <label><span data-i18n="primaryColor">اللون الأساسي</span><input id="designPrimaryColor" type="color" /></label>
+            </div>
+            <div class="design-logo-actions">
+              <div id="designLogoPreview" class="preview-logo small"><i class="fa-solid fa-store"></i></div>
+              <button type="button" id="removeLogoBtn" class="secondary-button hidden" data-i18n="removeLogo">إزالة الشعار</button>
+            </div>
+            <button type="button" id="saveDesignBtn" class="primary-button" data-i18n="save">حفظ</button>
+          </section>
+          <section class="panel design-preview">
+            <div id="designPreviewLogo" class="preview-logo"><i class="fa-solid fa-store"></i></div>
+            <h3 id="designPreviewName">ريال البركة</h3>
+            <p id="designPreviewDesc"></p>
+          </section>
+        </div>
+
+        <section class="panel design-media-card">
+          <div class="panel-head">
+            <h3><i class="fa-solid fa-images"></i> <span data-i18n="promoBanners">البنرات الترويجية</span></h3>
+          </div>
+          <div class="form-grid">
+            <label><span data-i18n="bannerImage">صورة البنر</span><input id="bannerImageFile" type="file" accept="image/*" /></label>
+            <label><span data-i18n="bannerText">عنوان/نص مختصر اختياري</span><input id="bannerTextInput" type="text" /></label>
+          </div>
+          <button type="button" id="addBannerBtn" class="primary-button" data-i18n="addBanner">إضافة بنر</button>
+          <button type="button" id="uploadPromoBannerBtn" class="primary-button">رفع البنر إلى المتجر</button>
+          <div id="bannerList" class="design-media-list"></div>
+        </section>
+
+        <section class="panel design-media-card">
+          <div class="panel-head">
+            <h3><i class="fa-solid fa-video"></i> <span data-i18n="promoVideo">الفيديو الترويجي</span></h3>
+          </div>
+          <label><span data-i18n="promoVideoFile">رفع فيديو ترويجي</span><input id="promoVideoFile" type="file" accept="video/*" /></label>
+          <video id="promoVideoPreview" controls muted playsinline class="promo-video-preview hidden"></video>
+          <button type="button" id="removeVideoBtn" class="secondary-button hidden" data-i18n="removeVideo">إزالة الفيديو</button>
+          <button type="button" id="uploadPromoVideoBtn" class="primary-button">رفع الفيديو إلى المتجر</button>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h3><i class="fa-solid fa-layer-group"></i> الوسائط الترويجية المحفوظة</h3>
+          </div>
+          <div id="adminPromoMediaList" class="design-media-list"></div>
+        </section>
+      </section>
+
+      <section id="screen-profile" class="screen hidden">
+        <div class="screen-heading">
+          <div>
+            <span class="eyebrow" data-i18n="profile">الملف الشخصي</span>
+            <h2 data-i18n="adminSettings">إعدادات لوحة التحكم</h2>
+          </div>
+        </div>
+        <section class="profile-card panel">
+          <div class="profile-avatar"><i class="fa-solid fa-user-shield"></i></div>
+          <div>
+            <h3 data-i18n="adminPanel">لوحة تحكم الإدارة</h3>
+            <p id="profileAuthStatus" data-i18n="locked">اللوحة مقفلة</p>
+          </div>
+          <div class="profile-actions">
+            <button type="button" id="profileLoginBtn" class="primary-button">
+              <i class="fa-solid fa-lock-open"></i><span data-i18n="loginWithCode">تسجيل الدخول بالرمز</span>
+            </button>
+            <button type="button" id="profileLogoutBtn" class="secondary-button hidden">
+              <i class="fa-solid fa-arrow-right-from-bracket"></i><span data-i18n="logout">تسجيل الخروج</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="profile-card panel">
+          <div class="setting-row">
+            <div>
+              <strong data-i18n="language">اللغة</strong>
+              <small data-i18n="languageDesc">التبديل بين العربية والإنجليزية</small>
+            </div>
+            <button type="button" id="languageToggle" class="toggle-button">English</button>
+          </div>
+          <div class="setting-row">
+            <div>
+              <strong data-i18n="appearance">المظهر</strong>
+              <small data-i18n="appearanceDesc">الوضع الفاتح أو الداكن</small>
+            </div>
+            <button type="button" id="themeToggle" class="toggle-button">
+              <i class="fa-solid fa-moon"></i><span data-i18n="darkMode">داكن</span>
+            </button>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="التنقل الرئيسي">
+      <button type="button" data-route="home" class="bottom-nav-item active">
+        <i class="fa-solid fa-house"></i><span data-i18n="home">الرئيسية</span>
+      </button>
+      <button type="button" data-route="inventory" class="bottom-nav-item">
+        <i class="fa-solid fa-boxes-stacked"></i><span data-i18n="prepProducts">تجهيز المنتجات</span>
+      </button>
+      <button type="button" data-route="orders" class="bottom-nav-item">
+        <i class="fa-solid fa-clipboard-list"></i><span data-i18n="prepOrders">تجهيز الطلبات</span>
+      </button>
+      <button type="button" data-route="profile" class="bottom-nav-item">
+        <i class="fa-solid fa-user-shield"></i><span data-i18n="profile">الملف الشخصي</span>
+      </button>
+    </nav>
+  </section>
+
+  <div id="categoryModal" class="modal hidden">
+    <form id="categoryForm" class="modal-card">
+      <div class="modal-head">
+        <h2 data-i18n="addCategory">إضافة قسم</h2>
+        <button type="button" class="modal-close" data-close="categoryModal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <label><span data-i18n="categoryName">اسم القسم</span><input id="catNameInput" required /></label>
+      <label><span data-i18n="categoryImage">صورة رئيسية للقسم</span><input id="catImageFile" type="file" accept="image/*" /></label>
+      <div class="image-preview"><img id="catImagePreview" alt="" /></div>
+      <div class="modal-actions">
+        <button type="button" class="secondary-button" data-close="categoryModal" data-i18n="cancel">إلغاء</button>
+        <button type="submit" class="primary-button" data-i18n="saveCategory">حفظ القسم</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="productModal" class="modal hidden">
+    <form id="productForm" class="modal-card wide">
+      <div class="modal-head">
+        <h2 id="productModalTitle" data-i18n="addProduct">إدراج منتج</h2>
+        <button type="button" class="modal-close" data-close="productModal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <input id="prodId" type="hidden" />
+      <div class="form-grid">
+        <label class="full"><span data-i18n="productName">اسم المنتج</span><input id="prodName" required /></label>
+        <label class="full"><span data-i18n="description">وصف المنتج</span><textarea id="prodDescription" rows="3"></textarea></label>
+        <label class="hidden"><span>SKU</span><input id="prodSku" /></label>
+        <label><span data-i18n="category">القسم</span><select id="prodCategory" required></select></label>
+        <label><span data-i18n="price">السعر</span><input id="prodPrice" type="number" min="0" step="0.01" required /></label>
+        <label><span>نسبة الخصم (%)</span><input id="prodDiscountPercent" type="number" min="0" max="100" step="0.01" value="0" /></label>
+        <label class="hidden"><span data-i18n="itemPrice">سعر الصنف</span><input id="prodItemPrice" type="number" min="0" step="0.01" /></label>
+        <label><span data-i18n="quantity">الكمية</span><input id="prodStock" type="number" min="0" required /></label>
+        <label class="hidden"><span data-i18n="unit">الوحدة</span><input id="prodUnit" value="حبة" /></label>
+        <label class="hidden"><span data-i18n="availability">حالة التوفر/الموجود</span><select id="prodAvailable"><option value="true" data-i18n="available">متوفر</option><option value="false" data-i18n="hidden">مخفي</option></select></label>
+        <label class="full"><span data-i18n="mainImage">الصورة الرئيسية</span><input id="prodMainImageFile" type="file" accept="image/*" /></label>
+        <label class="full"><span data-i18n="multipleImages">صور متعددة</span><input id="prodGalleryFiles" type="file" accept="image/*" multiple /></label>
+        <label class="full hidden"><span data-i18n="prepPolicy">سياسة التجهيز</span><textarea id="prodPrepPolicy" rows="3"></textarea></label>
+      </div>
+      <div class="image-preview">
+        <img id="prodMainImagePreview" alt="" />
+        <div id="prodGalleryPreview" class="gallery-preview"></div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="secondary-button" data-close="productModal" data-i18n="cancel">إلغاء</button>
+        <button type="submit" class="primary-button" data-i18n="saveProduct">حفظ المنتج</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="admin.js"></script>
+  <script>
+    (function () {
+      const headerSearch = document.getElementById('headerQuickSearchInput');
+      const searchForm = document.getElementById('headerQuickSearchForm');
+      const inventorySearch = document.getElementById('productSearchInput');
+
+      headerSearch.addEventListener('input', () => {
+        inventorySearch.value = headerSearch.value;
+        inventorySearch.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+      searchForm.addEventListener('submit', event => {
+        event.preventDefault();
+        document.querySelector('.bottom-nav-item[data-route="inventory"]')?.click();
+      });
+
+      function syncDesktopTabs() {
+        const hashRoute = location.hash.replace('#', '') || 'home';
+        const route = hashRoute === 'order-detail' || hashRoute.startsWith('order-')
+          ? 'orders'
+          : hashRoute;
+        document.querySelectorAll('.desktop-tab').forEach(tab =>
+          tab.classList.toggle('active', tab.dataset.route === route)
+        );
+      }
+
+      document.querySelectorAll('[data-route], [data-nav]').forEach(button =>
+        button.addEventListener('click', () => setTimeout(syncDesktopTabs, 0))
+      );
+      window.addEventListener('popstate', syncDesktopTabs);
+      syncDesktopTabs();
+
+      function mediaSource(media) {
+        if (media?.url || media?.dataUrl) return media.url || media.dataUrl;
+        if (!media?.path) return '';
+        return window.supabase.createClient(
+          window.RYALI_CONFIG.supabaseUrl,
+          window.RYALI_CONFIG.supabaseKey
+        ).storage.from('product-images').getPublicUrl(media.path).data.publicUrl || '';
+      }
+
+      const homeVideo = document.getElementById('homeVideoPreview');
+      const homeVideoEmpty = document.getElementById('homeVideoEmpty');
+      homeVideo.addEventListener('error', () => {
+        homeVideo.removeAttribute('src');
+        homeVideo.classList.add('hidden');
+        homeVideoEmpty.classList.remove('hidden');
+        window.showToast?.('تعذر تحميل الفيديو الترويجي. تحقق من رابط الملف أو ارفعه مجدداً.', 'error');
+      });
+
+      function loadHomeMedia() {
+        window.keepHomePromoPanelsHidden?.();
+        try {
+          const design = JSON.parse(localStorage.getItem('ryali_admin_design') || '{}');
+          const strip = document.getElementById('homeBannerStrip');
+          const banners = Array.isArray(design.banners) ? design.banners : [];
+          strip.innerHTML = banners.length
+            ? banners.map(banner => `
+              <article class="home-banner-card">
+                ${mediaSource(banner) ? `<img src="${mediaSource(banner)}" alt="" />` : '<div class="banner-placeholder-wide"></div>'}
+                ${banner.text ? `<span>${banner.text}</span>` : ''}
+              </article>
+            `).join('')
+            : '<div class="banner-placeholder-wide"><i class="fa-solid fa-image"></i><span>لا توجد بنرات محفوظة</span></div>';
+
+          const videoSource = mediaSource(design.video);
+          const video = document.getElementById('homeVideoPreview');
+          const empty = document.getElementById('homeVideoEmpty');
+          if (videoSource) {
+            video.src = videoSource;
+            video.classList.remove('hidden');
+            empty.classList.add('hidden');
+          } else {
+            video.removeAttribute('src');
+            video.classList.add('hidden');
+            empty.classList.remove('hidden');
+          }
+        } catch {
+          // تبقى المعاينات الافتراضية عند عدم وجود بيانات تصميم صالحة.
+        }
+      }
+
+      loadHomeMedia();
+      window.addEventListener('storage', event => {
+        if (event.key === 'ryali_admin_design') loadHomeMedia();
+      });
+    })();
+  </script>
+</body>
+</html>
