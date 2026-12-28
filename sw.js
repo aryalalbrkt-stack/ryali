@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ryal-admin-cache-v1';
+const CACHE_NAME = 'ryal-admin-cache-v2';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -72,10 +72,8 @@ self.addEventListener('fetch', event => {
   }
 
   event.respondWith(
-    caches.match(request).then(cachedResponse => {
-      if (cachedResponse) return cachedResponse;
-
-      return fetch(request).then(response => {
+    fetch(request)
+      .then(response => {
         if (!response || response.status !== 200 || response.type === 'opaque') {
           return response;
         }
@@ -83,7 +81,7 @@ self.addEventListener('fetch', event => {
         const copy = response.clone();
         caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
         return response;
-      });
-    })
+      })
+      .catch(() => caches.match(request))
   );
 });
