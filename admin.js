@@ -642,6 +642,29 @@
     return `${table}${codeText}: ${message || 'فشل الاتصال بـ Supabase.'}${details}${hint}`;
   }
 
+  function logDeleteError(error, table) {
+    console.error(`[Supabase] فشل حذف ${table}`, {
+      code: error?.code,
+      message: error?.message,
+      details: error?.details,
+      hint: error?.hint
+    });
+  }
+
+  function deleteErrorMessage(error, table) {
+    const code = error?.code || '';
+    const message = error?.message || '';
+    if (code === '23503' || /foreign key|violates foreign key/i.test(message)) {
+      return table === 'categories'
+        ? 'لا يمكن حذف القسم لأنه مرتبط بمنتجات. احذف المنتجات المرتبطة أولاً.'
+        : 'لا يمكن حذف المنتج لأنه مرتبط بسجلات أخرى.';
+    }
+    if (code === '42501' || code === 'PGRST301' || /row-level security|permission denied|unauthorized/i.test(message)) {
+      return 'لا تملك صلاحية حذف هذا العنصر. تحقق من إعدادات صلاحيات Supabase RLS.';
+    }
+    return `تعذر حذف ${table === 'categories' ? 'القسم' : 'المنتج'} من Supabase.`;
+  }
+
   async function ensureSupabaseSession() {
     try {
       const sessionResult = await supabase.auth.getSession();
@@ -954,11 +977,17 @@
       <div class="category-chip">
         ${category.image ? `<img src="${esc(category.image)}" alt="" />` : '<span><i class="fa-solid fa-folder"></i></span>'}
         <span>${esc(category.name)}</span>
+        <button type="button" class="category-edit" data-edit-category="${esc(category.id)}" aria-label="تعديل القسم">
+          <i class="fa-solid fa-pencil"></i>
+        </button>
         <button type="button" data-delete-category="${esc(category.id)}" aria-label="حذف القسم">
           <i class="fa-solid fa-trash"></i>
         </button>
       </div>
     `).join('');
+    list.querySelectorAll('[data-edit-category]').forEach(button =>
+      button.addEventListener('click', () => openEditCategory(button.dataset.editCategory))
+    );
     list.querySelectorAll('[data-delete-category]').forEach(button =>
       button.addEventListener('click', () => deleteCategory(button.dataset.deleteCategory))
     );
@@ -1480,40 +1509,75 @@
     }
   }
 
-  async function addCategory(event) {
+  async function saveCategory(event) {
     event.preventDefault();
     try {
       requireUnlock();
       await ensureSupabaseSession();
+      const id = document.getElementById('catId').value;
+      const existingCategory = id ? categories.find(category => category.id === id) : null;
       const name = document.getElementById('catNameInput').value.trim();
       if (!name) throw new Error('اسم القسم مطلوب.');
       const file = document.getElementById('catImageFile').files?.[0];
-      const uploaded = file ? await uploadImage(file, 'categories') : null;
-      const imageUrl = uploaded?.url || '';
-      const { data, error } = await supabase.from('categories')
-        .insert({ name, image_url: imageUrl, active: true })
-        .select('*')
-        .single();
-      if (error) throw new Error(supabaseErrorMessage(error, 'categories'));
-      categories.push(mapCategory(data));
-      renderCategories();
+      let imageUrl = existingCategory?.image || '';
+      if (file) {
+        const uploaded = await uploadImage(file, 'categories');
+        imageUrl = uploaded.url;
+      }
+      const payload = {
+        name,
+        image_url: imageUrl || null,
+        active: existingCategory?.active ?? true
+      };
+      const result = id
+        ? await supabase.from('categories').update(payload).eq('id', id).select('*').single()
+        : await supabase.from('categories').insert(payload).select('*').single();
+      if (result.error) {
+        console.error('Supabase categories error:', {
+          code: result.error?.code,
+          message: result.error?.message,
+          details: result.error?.details,
+          hint: result.error?.hint
+        });
+        throw new Error(supabaseErrorMessage(result.error, 'categories'));
+      }
+      const mapped = mapCategory(result.data);
+      if (id) {
+        const index = categories.findIndex(category => category.id === id);
+        categories[index] = mapped;
+      } else {
+        categories.push(mapped);
+      }
+      renderInventory();
       closeModal('categoryModal');
       document.getElementById('categoryForm').reset();
-      showToast('تمت إضافة القسم.');
+      showToast(id ? 'تم تحديث القسم.' : 'تمت إضافة القسم.');
     } catch (error) {
-      toast(error?.message || 'تعذر إضافة القسم.', 'error');
+      toast(error?.message || 'تعذر حفظ القسم.', 'error');
     }
+  }
+
+  function openEditCategory(id) {
+    const category = categories.find(item => item.id === id);
+    if (!category) return;
+    document.getElementById('categoryModalTitle').textContent = 'تعديل القسم';
+    document.getElementById('catId').value = category.id;
+    document.getElementById('catNameInput').value = category.name;
+    document.getElementById('catImageFile').value = '';
+    document.getElementById('catImagePreview').src = category.image;
+    openModal('categoryModal');
   }
 
   async function deleteCategory(id) {
     const category = categories.find(item => item.id === id);
     if (!category) return;
     const confirmed = await showConfirmModal({
-      title: 'حذف القسم',
-      message: 'هل تريد حذف هذا القسم نهائياً؟',
+      title: 'هل أنت متأكد من الحذف؟',
+      message: 'سيتم حذف القسم نهائياً.',
       detail: category.name,
       detailDir: 'rtl',
-      confirmText: 'حذف نهائي',
+      confirmText: 'تأكيد الحذف',
+      cancelText: 'إلغاء',
       variant: 'danger',
       onConfirm: () => performDeleteCategory(id)
     });
@@ -1528,7 +1592,11 @@
         throw new Error('لا يمكن حذف قسم يحتوي على منتجات.');
       }
       const { error } = await supabase.from('categories').delete().eq('id', id);
-      if (error) throw new Error(supabaseErrorMessage(error, 'categories'));
+      if (error) {
+        logDeleteError(error, 'categories');
+        toast(deleteErrorMessage(error, 'categories'), 'error');
+        return false;
+      }
       categories = categories.filter(category => category.id !== id);
       renderCategories();
       showToast('تم حذف القسم.');
@@ -1666,11 +1734,12 @@
     const product = products.find(item => item.id === id);
     if (!product) return;
     const confirmed = await showConfirmModal({
-      title: 'حذف المنتج',
-      message: 'هل تريد حذف هذا المنتج نهائياً؟',
+      title: 'هل أنت متأكد من الحذف؟',
+      message: 'سيتم حذف المنتج نهائياً.',
       detail: product.name,
       detailDir: 'rtl',
-      confirmText: 'حذف نهائي',
+      confirmText: 'تأكيد الحذف',
+      cancelText: 'إلغاء',
       variant: 'danger',
       onConfirm: () => performDeleteProduct(id)
     });
@@ -1682,7 +1751,11 @@
       requireUnlock();
       await ensureSupabaseSession();
       const { error } = await supabase.from('products').delete().eq('id', id);
-      if (error) throw new Error(supabaseErrorMessage(error, 'products'));
+      if (error) {
+        logDeleteError(error, 'products');
+        toast(deleteErrorMessage(error, 'products'), 'error');
+        return false;
+      }
       products = products.filter(product => product.id !== id);
       renderInventory();
       showToast('تم حذف المنتج.');
@@ -1851,6 +1924,8 @@
 
     document.getElementById('openAddCategoryBtn').addEventListener('click', () => {
       document.getElementById('categoryForm').reset();
+      document.getElementById('catId').value = '';
+      document.getElementById('categoryModalTitle').textContent = 'إضافة قسم';
       document.getElementById('catImagePreview').src = '';
       openModal('categoryModal');
     });
@@ -1867,7 +1942,7 @@
     document.querySelectorAll('[data-close]').forEach(button =>
       button.addEventListener('click', () => closeModal(button.dataset.close))
     );
-    document.getElementById('categoryForm').addEventListener('submit', addCategory);
+    document.getElementById('categoryForm').addEventListener('submit', saveCategory);
     document.getElementById('productForm').addEventListener('submit', saveProduct);
     document.getElementById('productSearchInput').addEventListener('input', renderProducts);
     document.getElementById('filterCategorySelect').addEventListener('change', renderProducts);

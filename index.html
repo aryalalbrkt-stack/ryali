@@ -359,9 +359,10 @@
   <div id="categoryModal" class="modal hidden">
     <form id="categoryForm" class="modal-card">
       <div class="modal-head">
-        <h2 data-i18n="addCategory">إضافة قسم</h2>
+        <h2 id="categoryModalTitle" data-i18n="addCategory">إضافة قسم</h2>
         <button type="button" class="modal-close" data-close="categoryModal"><i class="fa-solid fa-xmark"></i></button>
       </div>
+      <input id="catId" type="hidden" />
       <label><span data-i18n="categoryName">اسم القسم</span><input id="catNameInput" required /></label>
       <label><span data-i18n="categoryImage">صورة رئيسية للقسم</span><input id="catImageFile" type="file" accept="image/*" /></label>
       <div class="image-preview"><img id="catImagePreview" alt="" /></div>
