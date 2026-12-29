@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#0F3D2E" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -183,15 +184,20 @@
               <i class="fa-solid fa-magnifying-glass"></i>
               <input id="productSearchInput" type="search" data-i18n-placeholder="searchProduct" placeholder="بحث باسم المنتج أو SKU..." />
             </label>
-            <select id="filterCategorySelect">
-              <option value="all" data-i18n="allCategories">كل الأقسام</option>
-            </select>
-            <select id="filterAvailabilitySelect">
-              <option value="all" data-i18n="allStates">كل الحالات</option>
-              <option value="available" data-i18n="available">متوفر</option>
-              <option value="hidden" data-i18n="hidden">مخفي</option>
-              <option value="low" data-i18n="lowStock">مخزون منخفض</option>
-            </select>
+            <div id="filterCategoryDropdown" class="custom-dropdown" data-value="all">
+              <button type="button" class="custom-dropdown-trigger" aria-haspopup="listbox" aria-expanded="false">
+                <span class="custom-dropdown-label" data-i18n="allCategories">كل الأقسام</span>
+                <i class="fa-solid fa-chevron-down custom-dropdown-arrow" aria-hidden="true"></i>
+              </button>
+              <div class="custom-dropdown-menu" role="listbox"></div>
+            </div>
+            <div id="filterAvailabilityDropdown" class="custom-dropdown" data-value="all">
+              <button type="button" class="custom-dropdown-trigger" aria-haspopup="listbox" aria-expanded="false">
+                <span class="custom-dropdown-label" data-i18n="allStates">كل الحالات</span>
+                <i class="fa-solid fa-chevron-down custom-dropdown-arrow" aria-hidden="true"></i>
+              </button>
+              <div class="custom-dropdown-menu" role="listbox"></div>
+            </div>
           </div>
           <div id="productsGrid" class="products-grid"></div>
           <div id="productsEmptyState" class="empty-state hidden">
@@ -373,6 +379,39 @@
     </form>
   </div>
 
+  <div id="imageEnhancementModal" class="modal hidden">
+    <div class="modal-card image-enhancement-card" role="dialog" aria-modal="true" aria-labelledby="imageEnhancementTitle">
+      <div class="modal-head">
+        <h2 id="imageEnhancementTitle">تحسين صورة المنتج</h2>
+        <button type="button" class="modal-close" id="closeImageEnhancement"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="enhancement-layout">
+        <div class="enhancement-preview">
+          <canvas id="imageEnhancementCanvas" width="900" height="900"></canvas>
+        </div>
+        <div class="enhancement-controls">
+          <label><span>الإضاءة</span><input id="imageBrightness" type="range" min="70" max="130" value="100" /></label>
+          <label><span>التباين</span><input id="imageContrast" type="range" min="70" max="130" value="100" /></label>
+          <label><span>الحدة</span><input id="imageSharpness" type="range" min="0" max="100" value="15" /></label>
+          <label class="enhancement-toggle"><input id="imageRemoveBackground" type="checkbox" /> إزالة الخلفية</label>
+          <label><span>خلفية النتيجة</span>
+            <select id="imageBackgroundChoice">
+              <option value="studio">أبيض استوديو</option>
+              <option value="dark">داكن متناسق</option>
+              <option value="original">الأصلية</option>
+            </select>
+          </label>
+          <small id="imageEnhancementStatus" class="enhancement-status"></small>
+        </div>
+      </div>
+      <div class="modal-actions image-enhancement-actions">
+        <button type="button" class="secondary-button" id="resetImageEnhancement"><i class="fa-solid fa-arrow-rotate-left"></i> إرجاع للأصل</button>
+        <button type="button" class="secondary-button" id="skipImageEnhancement">تخطي التحسين</button>
+        <button type="button" class="primary-button" id="applyImageEnhancement">اعتماد وحفظ</button>
+      </div>
+    </div>
+  </div>
+
   <div id="productModal" class="modal hidden">
     <form id="productForm" class="modal-card wide">
       <div class="modal-head">
@@ -391,8 +430,22 @@
         <label><span data-i18n="quantity">الكمية</span><input id="prodStock" type="number" min="0" required /></label>
         <label class="hidden"><span data-i18n="unit">الوحدة</span><input id="prodUnit" value="حبة" /></label>
         <label class="hidden"><span data-i18n="availability">حالة التوفر/الموجود</span><select id="prodAvailable"><option value="true" data-i18n="available">متوفر</option><option value="false" data-i18n="hidden">مخفي</option></select></label>
-        <label class="full"><span data-i18n="mainImage">الصورة الرئيسية</span><input id="prodMainImageFile" type="file" accept="image/*" /></label>
-        <label class="full"><span data-i18n="multipleImages">صور متعددة</span><input id="prodGalleryFiles" type="file" accept="image/*" multiple /></label>
+        <label class="full"><span data-i18n="mainImage">الصورة الرئيسية</span>
+          <div class="image-source-actions">
+            <button type="button" class="secondary-button" id="openMainCamera"><i class="fa-solid fa-camera"></i> فتح الكاميرا</button>
+            <button type="button" class="secondary-button" id="importMainImage"><i class="fa-solid fa-folder-open"></i> استيراد من الجهاز</button>
+          </div>
+          <input id="prodMainCameraFile" type="file" accept="image/*" capture="environment" hidden />
+          <input id="prodMainImageFile" type="file" accept="image/*" hidden />
+        </label>
+        <label class="full"><span data-i18n="multipleImages">صور متعددة</span>
+          <div class="image-source-actions">
+            <button type="button" class="secondary-button" id="openGalleryCamera"><i class="fa-solid fa-camera"></i> فتح الكاميرا</button>
+            <button type="button" class="secondary-button" id="importGalleryImages"><i class="fa-solid fa-images"></i> استيراد من الجهاز</button>
+          </div>
+          <input id="prodGalleryCameraFile" type="file" accept="image/*" capture="environment" hidden />
+          <input id="prodGalleryFiles" type="file" accept="image/*" multiple hidden />
+        </label>
         <label class="full hidden"><span data-i18n="prepPolicy">سياسة التجهيز</span><textarea id="prodPrepPolicy" rows="3"></textarea></label>
       </div>
       <div class="image-preview">

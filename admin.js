@@ -41,6 +41,10 @@
   let designDraft = loadDesignDraft();
   let language = localStorage.getItem(LANGUAGE_KEY) || 'ar';
   let theme = localStorage.getItem(THEME_KEY) || 'light';
+  let mainProductFile = null;
+  let galleryProductFiles = [];
+  let enhancementQueue = [];
+  let enhancementKind = 'main';
 
   const translations = {
     ar: {
@@ -414,6 +418,8 @@
       const key = element.dataset.i18nPlaceholder;
       if (translations[language][key]) element.placeholder = translations[language][key];
     });
+    updateCategoryDropdown();
+    updateAvailabilityDropdown();
     document.getElementById('languageToggle').textContent = language === 'ar' ? 'English' : 'العربية';
   }
 
@@ -546,9 +552,9 @@
       pickupTime: row.pickup_time ?? '',
       sourceOrderId: row.source_order_id ?? row.order_id ?? row.public_order_id ?? null,
       items: itemRows.map(item => ({
-        name: item.name || '',
-        price: Number(item.price) || 0,
-        qty: Number(item.qty) || 0,
+        name: item.product_name_snapshot || item.name || '',
+        price: Number(item.unit_price_snapshot ?? item.price) || 0,
+        qty: Number(item.quantity ?? item.qty) || 0,
         image: item.image_url || ''
       }))
     };
@@ -656,7 +662,7 @@
     const message = error?.message || '';
     if (code === '23503' || /foreign key|violates foreign key/i.test(message)) {
       return table === 'categories'
-        ? 'لا يمكن حذف القسم لأنه مرتبط بمنتجات. احذف المنتجات المرتبطة أولاً.'
+        ? 'لا يمكن حذف القسم بسبب قيد قاعدة البيانات 23503: قد يكون القسم مرتبطاً بمنتجات أو بسجل آخر. احذف المنتجات/السجلات المرتبطة أولاً.'
         : 'لا يمكن حذف المنتج لأنه مرتبط بسجلات أخرى.';
     }
     if (code === '42501' || code === 'PGRST301' || /row-level security|permission denied|unauthorized/i.test(message)) {
@@ -992,19 +998,114 @@
       button.addEventListener('click', () => deleteCategory(button.dataset.deleteCategory))
     );
 
-    const filter = document.getElementById('filterCategorySelect');
-    const previous = filter.value;
-    filter.innerHTML = '<option value="all">كل الأقسام</option>' +
-      categories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join('');
-    filter.value = categories.some(category => category.id === previous) ? previous : 'all';
+    updateCategoryDropdown();
     document.getElementById('prodCategory').innerHTML =
       categories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join('');
   }
 
+  function closeCustomDropdown(dropdown) {
+    if (!dropdown) return;
+    dropdown.classList.remove('open');
+    const trigger = dropdown.querySelector('.custom-dropdown-trigger');
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+  }
+
+  function closeAllCustomDropdowns(except) {
+    document.querySelectorAll('.custom-dropdown.open').forEach(dropdown => {
+      if (dropdown !== except) closeCustomDropdown(dropdown);
+    });
+  }
+
+  function setCustomDropdownOptions(dropdownId, options, selectedValue) {
+    const dropdown = document.getElementById(dropdownId);
+    if (!dropdown) return;
+    const currentValue = selectedValue ?? dropdown.dataset.value ?? 'all';
+    const selected = options.some(option => option.value === currentValue)
+      ? currentValue
+      : options[0]?.value || 'all';
+    const label = dropdown.querySelector('.custom-dropdown-label');
+    dropdown.dataset.value = selected;
+    dropdown.querySelector('.custom-dropdown-menu').innerHTML = options.map(option => `
+      <button type="button"
+        class="custom-dropdown-option ${option.value === selected ? 'selected' : ''}"
+        role="option"
+        aria-selected="${option.value === selected}"
+        data-value="${esc(option.value)}">
+        ${esc(option.label)}
+      </button>
+    `).join('');
+    const selectedOption = options.find(option => option.value === selected);
+    if (label) label.textContent = selectedOption?.label || options[0]?.label || '';
+  }
+
+  function updateCategoryDropdown() {
+    const dropdown = document.getElementById('filterCategoryDropdown');
+    const selectedValue = dropdown?.dataset.value || 'all';
+    const options = [
+      { value: 'all', label: translations[language].allCategories },
+      ...categories.map(category => ({ value: category.id, label: category.name }))
+    ];
+    setCustomDropdownOptions('filterCategoryDropdown', options, selectedValue);
+  }
+
+  function updateAvailabilityDropdown() {
+    const options = [
+      { value: 'all', label: translations[language].allStates },
+      { value: 'available', label: translations[language].available },
+      { value: 'hidden', label: translations[language].hidden },
+      { value: 'low', label: translations[language].lowStock }
+    ];
+    setCustomDropdownOptions('filterAvailabilityDropdown', options);
+  }
+
+  function initializeCustomDropdowns() {
+    updateCategoryDropdown();
+    updateAvailabilityDropdown();
+
+    document.querySelectorAll('.custom-dropdown').forEach(dropdown => {
+      const trigger = dropdown.querySelector('.custom-dropdown-trigger');
+      trigger.addEventListener('click', event => {
+        event.stopPropagation();
+        const opening = !dropdown.classList.contains('open');
+        closeAllCustomDropdowns(dropdown);
+        dropdown.classList.toggle('open', opening);
+        trigger.setAttribute('aria-expanded', String(opening));
+      });
+
+      dropdown.querySelector('.custom-dropdown-menu').addEventListener('click', event => {
+        const option = event.target.closest('.custom-dropdown-option');
+        if (!option) return;
+        dropdown.dataset.value = option.dataset.value;
+        setCustomDropdownOptions(
+          dropdown.id,
+          Array.from(dropdown.querySelectorAll('.custom-dropdown-option')).map(button => ({
+            value: button.dataset.value,
+            label: button.textContent.trim()
+          })),
+          option.dataset.value
+        );
+        closeCustomDropdown(dropdown);
+        renderProducts();
+      });
+    });
+
+    document.addEventListener('click', event => {
+      if (!event.target.closest('.custom-dropdown')) closeAllCustomDropdowns();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        closeAllCustomDropdowns();
+        if (!document.getElementById('imageEnhancementModal').classList.contains('hidden')) {
+          closeImageEnhancement();
+        }
+      }
+    });
+  }
+
   function filteredProducts() {
     const term = document.getElementById('productSearchInput').value.trim().toLowerCase();
-    const category = document.getElementById('filterCategorySelect').value;
-    const state = document.getElementById('filterAvailabilitySelect').value;
+    const category = document.getElementById('filterCategoryDropdown')?.dataset.value || 'all';
+    const state = document.getElementById('filterAvailabilityDropdown')?.dataset.value || 'all';
     return products.filter(product => {
       if (term && !product.name.toLowerCase().includes(term) && !product.sku.toLowerCase().includes(term)) return false;
       if (category !== 'all' && product.categoryId !== category) return false;
@@ -1021,7 +1122,11 @@
     document.getElementById('productsEmptyState').classList.toggle('hidden', list.length > 0);
     grid.innerHTML = list.map(product => `
       <article class="product-card ${product.available ? '' : 'opacity-70'}">
-        ${product.image ? `<img src="${esc(product.image)}" alt="${esc(product.name)}" />` : '<div style="height:150px;background:var(--cream-200)"></div>'}
+        <div class="product-media">
+          ${product.image
+            ? `<img src="${esc(product.image)}" alt="${esc(product.name)}" />`
+            : '<div class="product-media-placeholder"></div>'}
+        </div>
         <div class="product-card-body">
           <small>${esc(categoryName(product.categoryId))} · ${esc(product.sku || '-')}</small>
           <h3>${esc(product.name)}</h3>
@@ -1382,11 +1487,297 @@
     );
   }
 
+  let enhancementRawUrl = '';
+
+  function setImagePreviewFromFile(file, kind) {
+    const url = URL.createObjectURL(file);
+    if (kind === 'main') {
+      document.getElementById('prodMainImagePreview').src = url;
+    } else {
+      document.getElementById('prodGalleryPreview').insertAdjacentHTML(
+        'beforeend',
+        `<img src="${esc(url)}" alt="" />`
+      );
+    }
+  }
+
+  function closeImageEnhancement() {
+    if (enhancementRawUrl) {
+      URL.revokeObjectURL(enhancementRawUrl);
+      enhancementRawUrl = '';
+    }
+    enhancementQueue = [];
+    document.getElementById('imageEnhancementModal').classList.add('hidden');
+  }
+
+  async function renderEnhancementCanvas() {
+    if (!enhancementQueue.length) return;
+    const current = enhancementQueue[0];
+    const canvas = document.getElementById('imageEnhancementCanvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const bitmap = await createImageBitmap(current.file);
+    const size = 900;
+    const side = Math.min(bitmap.width, bitmap.height);
+    const sx = Math.round((bitmap.width - side) / 2);
+    const sy = Math.round((bitmap.height - side) / 2);
+    canvas.width = size;
+    canvas.height = size;
+    ctx.clearRect(0, 0, size, size);
+    const brightness = Number(document.getElementById('imageBrightness').value);
+    const contrast = Number(document.getElementById('imageContrast').value);
+    ctx.filter = `brightness(${brightness}%) contrast(${contrast}%)`;
+    ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, size, size);
+    ctx.filter = 'none';
+    bitmap.close();
+
+    if (document.getElementById('imageRemoveBackground').checked) {
+      await applyOptionalBackgroundRemoval(canvas, ctx);
+      applyBackgroundChoice(ctx, size);
+    }
+
+    const sharpness = Number(document.getElementById('imageSharpness').value);
+    if (sharpness > 0) applySharpness(ctx, size, sharpness / 100);
+  }
+
+  function applyBackgroundChoice(ctx, size) {
+    const choice = document.getElementById('imageBackgroundChoice').value;
+    if (choice === 'studio') {
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.globalCompositeOperation = 'source-over';
+    } else if (choice === 'dark') {
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.fillStyle = '#182027';
+      ctx.fillRect(0, 0, size, size);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+
+  async function applyLocalBackgroundRemoval(canvas, ctx) {
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const data = image.data;
+    const samples = [
+      [0, 0], [canvas.width - 1, 0], [0, canvas.height - 1],
+      [canvas.width - 1, canvas.height - 1]
+    ];
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    samples.forEach(([x, y]) => {
+      const index = (y * canvas.width + x) * 4;
+      r += data[index]; g += data[index + 1]; b += data[index + 2];
+    });
+    r /= 4; g /= 4; b /= 4;
+    for (let index = 0; index < data.length; index += 4) {
+      const distance = Math.abs(data[index] - r) + Math.abs(data[index + 1] - g) + Math.abs(data[index + 2] - b);
+      if (distance < 48) data[index + 3] = 0;
+      else if (distance < 75) data[index + 3] = Math.round(255 * (distance - 48) / 27);
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+
+  async function applyOptionalBackgroundRemoval(canvas, ctx) {
+    const endpoint = window.RYALI_REMOVE_BG_API;
+    if (!endpoint) {
+      await applyLocalBackgroundRemoval(canvas, ctx);
+      document.getElementById('imageEnhancementStatus').textContent =
+        'تمت إزالة الخلفية بمحرك محلي آمن (المزود الخارجي غير مضبوط).';
+      return;
+    }
+
+    try {
+      const sourceBlob = await new Promise((resolve, reject) =>
+        canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('تعذر تجهيز الصورة.')), 'image/png')
+      );
+      const form = new FormData();
+      form.append('image', sourceBlob, 'product.png');
+      const headers = {};
+      if (window.RYALI_REMOVE_BG_API_KEY) {
+        headers.Authorization = `Bearer ${window.RYALI_REMOVE_BG_API_KEY}`;
+      }
+      const response = await fetch(endpoint, { method: 'POST', headers, body: form });
+      if (!response.ok) throw new Error(`فشل مزود إزالة الخلفية (${response.status})`);
+      const contentType = response.headers.get('content-type') || '';
+      let resultBlob = null;
+      if (contentType.includes('image/')) {
+        resultBlob = await response.blob();
+      } else {
+        const result = await response.json();
+        const source = result.image_url || result.url || result.data;
+        if (!source) throw new Error('استجابة مزود إزالة الخلفية غير صالحة.');
+        if (source.startsWith('data:image/')) {
+          const dataResponse = await fetch(source);
+          resultBlob = await dataResponse.blob();
+        } else {
+          const dataResponse = await fetch(source);
+          if (!dataResponse.ok) throw new Error('تعذر تنزيل صورة مزود إزالة الخلفية.');
+          resultBlob = await dataResponse.blob();
+        }
+      }
+      const bitmap = await createImageBitmap(resultBlob);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      document.getElementById('imageEnhancementStatus').textContent = 'تمت إزالة الخلفية عبر المزود.';
+    } catch (error) {
+      console.error('تعذر إزالة الخلفية بالمزود؛ تم استخدام البديل المحلي.', error);
+      await applyLocalBackgroundRemoval(canvas, ctx);
+      document.getElementById('imageEnhancementStatus').textContent =
+        'تعذر المزود؛ تم تطبيق إزالة خلفية محلية آمنة كبديل.';
+    }
+  }
+
+  function applySharpness(ctx, size, amount) {
+    if (amount <= 0) return;
+    const image = ctx.getImageData(0, 0, size, size);
+    const original = new Uint8ClampedArray(image.data);
+    const data = image.data;
+    const factor = amount * 0.75;
+    for (let y = 1; y < size - 1; y++) {
+      for (let x = 1; x < size - 1; x++) {
+        const index = (y * size + x) * 4;
+        for (let channel = 0; channel < 3; channel++) {
+          const center = original[index + channel];
+          const left = original[(y * size + x - 1) * 4 + channel];
+          const right = original[(y * size + x + 1) * 4 + channel];
+          const top = original[((y - 1) * size + x) * 4 + channel];
+          const bottom = original[((y + 1) * size + x) * 4 + channel];
+          data[index + channel] = Math.max(0, Math.min(255,
+            center + (center * 5 - left - right - top - bottom) * factor / 5
+          ));
+        }
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+
+  function queueImageEnhancement(files, kind) {
+    const validFiles = Array.from(files || []).filter(file => file?.type?.startsWith('image/'));
+    if (!validFiles.length) {
+      showToast('اختر ملف صورة صالحاً.', 'error');
+      return;
+    }
+    enhancementQueue.push(...validFiles.map(file => ({ file, kind })));
+    if (document.getElementById('imageEnhancementModal').classList.contains('hidden')) {
+      processNextEnhancedImage();
+    }
+  }
+
+  async function processNextEnhancedImage() {
+    if (!enhancementQueue.length) {
+      closeImageEnhancement();
+      return;
+    }
+    enhancementKind = enhancementQueue[0].kind;
+    const file = enhancementQueue[0].file;
+    document.getElementById('imageBrightness').value = '100';
+    document.getElementById('imageContrast').value = '100';
+    document.getElementById('imageSharpness').value = '15';
+    document.getElementById('imageRemoveBackground').checked = false;
+    document.getElementById('imageBackgroundChoice').value = 'studio';
+    document.getElementById('imageEnhancementStatus').textContent = '';
+    if (enhancementRawUrl) URL.revokeObjectURL(enhancementRawUrl);
+    enhancementRawUrl = URL.createObjectURL(file);
+    document.getElementById('imageEnhancementModal').classList.remove('hidden');
+    try {
+      await renderEnhancementCanvas();
+    } catch (error) {
+      console.error('تعذر معاينة وتعديل الصورة.', error);
+      showToast('تعذرت معاينة الصورة. يمكنك التخطي ورفعها أصلاً.', 'error');
+    }
+  }
+
+  function finishEnhancedImage(file, skipped = false) {
+    try {
+      Object.defineProperty(file, 'ryaliOptimized', { value: !skipped, configurable: true });
+    } catch (error) {
+      console.error('تعذر تمييز حالة الصورة المحسّنة.', error);
+    }
+    if (enhancementKind === 'main') {
+      mainProductFile = file;
+      setImagePreviewFromFile(file, 'main');
+    } else {
+      galleryProductFiles.push(file);
+      setImagePreviewFromFile(file, 'gallery');
+    }
+    enhancementQueue.shift();
+    if (enhancementQueue.length) {
+      processNextEnhancedImage();
+    } else {
+      closeImageEnhancement();
+      showToast('تم اعتماد صورة المنتج.');
+    }
+  }
+
+  async function applyEnhancedImage() {
+    if (!enhancementQueue.length) return;
+    try {
+      const canvas = document.getElementById('imageEnhancementCanvas');
+      const blob = await new Promise((resolve, reject) =>
+        canvas.toBlob(value => value ? resolve(value) : reject(new Error('تعذر إنشاء الصورة النهائية.')), 'image/webp', 0.92)
+      );
+      const file = new File([blob], `product-${Date.now()}.webp`, { type: 'image/webp' });
+      finishEnhancedImage(file);
+    } catch (error) {
+      console.error('تعذر اعتماد صورة المنتج المحسّنة.', error);
+      showToast(error?.message || 'تعذر اعتماد الصورة المحسّنة.', 'error');
+    }
+  }
+
+  function skipEnhancedImage() {
+    if (!enhancementQueue.length) return;
+    finishEnhancedImage(enhancementQueue[0].file, true);
+  }
+
+  async function resetEnhancedImage() {
+    document.getElementById('imageBrightness').value = '100';
+    document.getElementById('imageContrast').value = '100';
+    document.getElementById('imageSharpness').value = '15';
+    document.getElementById('imageRemoveBackground').checked = false;
+    document.getElementById('imageBackgroundChoice').value = 'studio';
+    document.getElementById('imageEnhancementStatus').textContent = '';
+    try {
+      if (!enhancementQueue.length) return;
+      const canvas = document.getElementById('imageEnhancementCanvas');
+      const ctx = canvas.getContext('2d');
+      const bitmap = await createImageBitmap(enhancementQueue[0].file);
+      const size = 900;
+      const side = Math.min(bitmap.width, bitmap.height);
+      const sx = Math.round((bitmap.width - side) / 2);
+      const sy = Math.round((bitmap.height - side) / 2);
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, size, size);
+      bitmap.close();
+    } catch (error) {
+      console.error('تعذر إرجاع الصورة إلى الأصل.', error);
+      showToast('تعذر إرجاع الصورة إلى الأصل.', 'error');
+    }
+  }
+
   async function uploadImage(file, prefix) {
     const blob = await compressImage(file);
     const path = `${prefix}/${Date.now()}-${crypto.randomUUID()}.webp`;
     const { error } = await supabase.storage.from('product-images').upload(path, blob, {
       contentType: 'image/webp',
+      upsert: false
+    });
+    if (error) throw error;
+    const url = supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl;
+    return { url, path };
+  }
+
+  async function uploadProductFinalImage(file, prefix) {
+    const extension = file.type === 'image/png'
+      ? 'png'
+      : file.type === 'image/jpeg'
+        ? 'jpg'
+        : file.type === 'image/webp'
+          ? 'webp'
+          : 'img';
+    const path = `${prefix}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+    const { error } = await supabase.storage.from('product-images').upload(path, file, {
+      contentType: file.type || 'application/octet-stream',
       upsert: false
     });
     if (error) throw error;
@@ -1589,12 +1980,17 @@
       requireUnlock();
       await ensureSupabaseSession();
       if (products.some(product => product.categoryId === id)) {
-        throw new Error('لا يمكن حذف قسم يحتوي على منتجات.');
+        toast('لا يمكن حذف القسم لأنه يحتوي على منتجات مرتبطة. احذف المنتجات المرتبطة أولاً.', 'error');
+        return false;
       }
       const { error } = await supabase.from('categories').delete().eq('id', id);
       if (error) {
         logDeleteError(error, 'categories');
-        toast(deleteErrorMessage(error, 'categories'), 'error');
+        if (error.code === '23503' || /foreign key|violates foreign key/i.test(error.message || '')) {
+          toast('لا يمكن حذف القسم بسبب قيد قاعدة البيانات 23503: القسم مرتبط بمنتجات أو سجل آخر.', 'error');
+        } else {
+          toast(deleteErrorMessage(error, 'categories'), 'error');
+        }
         return false;
       }
       categories = categories.filter(category => category.id !== id);
@@ -1610,6 +2006,9 @@
     const product = products.find(item => item.id === id);
     if (!product) return;
     existingGallery = product.images.slice();
+    mainProductFile = null;
+    galleryProductFiles = [];
+    enhancementQueue = [];
     document.getElementById('productModalTitle').textContent = 'تعديل المنتج';
     document.getElementById('prodId').value = product.id;
     document.getElementById('prodName').value = product.name;
@@ -1635,18 +2034,16 @@
       requireUnlock();
       await ensureSupabaseSession();
       const id = document.getElementById('prodId').value;
-      const mainFile = document.getElementById('prodMainImageFile').files?.[0];
       const existingProduct = id ? products.find(product => product.id === id) : null;
       let mainImage = existingProduct?.image || '';
-      if (mainFile) {
-        const uploaded = await uploadImage(mainFile, 'products/main');
+      if (mainProductFile) {
+        const uploaded = await uploadProductFinalImage(mainProductFile, 'products/main');
         mainImage = uploaded.url;
       }
-      const galleryFiles = Array.from(document.getElementById('prodGalleryFiles').files || []);
       const galleryUrls = existingGallery.slice();
-      if (galleryFiles.length) {
+      if (galleryProductFiles.length) {
         const uploadedGallery = await Promise.all(
-          galleryFiles.map(file => uploadImage(file, 'products/gallery'))
+          galleryProductFiles.map(file => uploadProductFinalImage(file, 'products/gallery'))
         );
         galleryUrls.push(...uploadedGallery.map(uploaded => uploaded.url));
       }
@@ -1931,6 +2328,9 @@
     });
     document.getElementById('openAddProductBtn').addEventListener('click', () => {
       existingGallery = [];
+      mainProductFile = null;
+      galleryProductFiles = [];
+      enhancementQueue = [];
       document.getElementById('productForm').reset();
       document.getElementById('prodId').value = '';
       document.getElementById('productModalTitle').textContent = 'إدراج منتج';
@@ -1945,24 +2345,55 @@
     document.getElementById('categoryForm').addEventListener('submit', saveCategory);
     document.getElementById('productForm').addEventListener('submit', saveProduct);
     document.getElementById('productSearchInput').addEventListener('input', renderProducts);
-    document.getElementById('filterCategorySelect').addEventListener('change', renderProducts);
-    document.getElementById('filterAvailabilitySelect').addEventListener('change', renderProducts);
     document.getElementById('orderSearchInput').addEventListener('input', renderOrders);
 
     document.getElementById('catImageFile').addEventListener('change', event => {
       const file = event.target.files?.[0];
       if (file) document.getElementById('catImagePreview').src = URL.createObjectURL(file);
     });
+    document.getElementById('openMainCamera').addEventListener('click', () =>
+      document.getElementById('prodMainCameraFile').click()
+    );
+    document.getElementById('importMainImage').addEventListener('click', () =>
+      document.getElementById('prodMainImageFile').click()
+    );
+    document.getElementById('openGalleryCamera').addEventListener('click', () =>
+      document.getElementById('prodGalleryCameraFile').click()
+    );
+    document.getElementById('importGalleryImages').addEventListener('click', () =>
+      document.getElementById('prodGalleryFiles').click()
+    );
+    document.getElementById('prodMainCameraFile').addEventListener('change', event => {
+      const file = event.target.files?.[0];
+      if (file) queueImageEnhancement([file], 'main');
+      event.target.value = '';
+    });
     document.getElementById('prodMainImageFile').addEventListener('change', event => {
       const file = event.target.files?.[0];
-      if (file) document.getElementById('prodMainImagePreview').src = URL.createObjectURL(file);
+      if (file) queueImageEnhancement([file], 'main');
+      event.target.value = '';
+    });
+    document.getElementById('prodGalleryCameraFile').addEventListener('change', event => {
+      const files = Array.from(event.target.files || []);
+      if (files.length) queueImageEnhancement(files, 'gallery');
+      event.target.value = '';
     });
     document.getElementById('prodGalleryFiles').addEventListener('change', event => {
-      document.getElementById('prodGalleryPreview').innerHTML =
-        Array.from(event.target.files || []).map(file =>
-          `<img src="${URL.createObjectURL(file)}" alt="" />`
-        ).join('');
+      const files = Array.from(event.target.files || []);
+      if (files.length) queueImageEnhancement(files, 'gallery');
+      event.target.value = '';
     });
+    ['imageBrightness', 'imageContrast', 'imageSharpness'].forEach(id =>
+      document.getElementById(id).addEventListener('input', () => {
+        renderEnhancementCanvas();
+      })
+    );
+    document.getElementById('imageRemoveBackground').addEventListener('change', renderEnhancementCanvas);
+    document.getElementById('imageBackgroundChoice').addEventListener('change', renderEnhancementCanvas);
+    document.getElementById('applyImageEnhancement').addEventListener('click', applyEnhancedImage);
+    document.getElementById('skipImageEnhancement').addEventListener('click', skipEnhancedImage);
+    document.getElementById('resetImageEnhancement').addEventListener('click', resetEnhancedImage);
+    document.getElementById('closeImageEnhancement').addEventListener('click', closeImageEnhancement);
 
     document.getElementById('saveDesignBtn').addEventListener('click', saveDesign);
 
@@ -2061,6 +2492,7 @@
 
   initializeHistory();
   bindEvents();
+  initializeCustomDropdowns();
   window.keepHomePromoPanelsHidden = function () {
     document.querySelectorAll('#screen-home .home-promo-panel, #screen-home .home-video-panel')
       .forEach(panel => panel.classList.add('hidden'));

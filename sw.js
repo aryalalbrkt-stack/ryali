@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ryal-admin-cache-v2';
+const CACHE_NAME = 'ryal-admin-cache-v4';
 const CORE_ASSETS = [
   './',
   './index.html',
